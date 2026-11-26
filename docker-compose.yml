@@ -1,0 +1,75 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  conet:
+    container_name: mail-relay-conet
+    image: ghcr.io/nercone-infra/conet-agent:latest
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    cap_add:
+      - NET_ADMIN
+    dns:
+      - 127.0.0.1
+    dns_opt:
+      - trust-ad
+    volumes:
+      - ./conet:/etc/conet.d:ro
+      - ./data/certs:/etc/certs:ro
+    environment:
+      - CONET_NAME=mail-relay
+      - CONET_PRIVATE_KEY=${CONET_PRIVATE_KEY:?CONET_PRIVATE_KEY is required}
+      - CONET_PRESHARED_KEY=${CONET_PRESHARED_KEY:?CONET_PRESHARED_KEY is required}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/conet-agent", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  cert:
+    container_name: mail-relay-cert
+    image: ghcr.io/nercone-infra/cert-agent:latest
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    network_mode: service:conet
+    volumes:
+      - ./data/certs:/etc/certs
+    environment:
+      - CERT_BUNDLES=conet
+      - CERT_CA_FINGERPRINT=${CERT_CA_FINGERPRINT:-}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/entrypoint", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      conet:
+        condition: service_started
+        restart: true
+
+  postfix:
+    container_name: mail-relay-postfix
+    build:
+      context: .
+      target: postfix
+      args:
+        TRIXIE_PACKAGES_VERSION: ${TRIXIE_PACKAGES_VERSION:-}
+    restart: unless-stopped
+    logging: *logging
+    network_mode: service:conet
+    volumes:
+      - ./postfix/etc:/etc/postfix.d:ro
+      - ./data/spool:/var/spool/postfix
+    environment:
+      - MAIL_OUTBOUND_TLS=${MAIL_OUTBOUND_TLS:-strict}
+    depends_on:
+      conet:
+        condition: service_started
+        restart: true

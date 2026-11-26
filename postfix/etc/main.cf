@@ -1,0 +1,54 @@
+compatibility_level = 3.10
+
+myhostname = smtp.nercone.dev
+myorigin   = $myhostname
+
+maillog_file = /dev/stdout
+
+# Only conet-agent (HAProxy) connects, on the loopback interface.
+inet_interfaces = loopback-only
+# Set to "all" when this host can send mail over IPv6.
+inet_protocols  = ipv4
+
+mydestination        =
+relay_domains        =
+local_recipient_maps =
+local_transport      = error:5.1.1 local delivery is disabled
+alias_maps           =
+alias_database       =
+
+mynetworks =
+
+# Only the mail server may relay. HAProxy (conet-agent) requires its Conet
+# client certificate and passes its Conet address in a PROXY protocol header;
+# Postfix confirms the name with forward-confirmed reverse DNS of Conet.
+# Others are deferred rather than rejected, so a temporary DNS failure never
+# bounces mail.
+relay_clients = inline:{ mail.conet.internal=OK }
+
+smtpd_client_restrictions    = check_client_access $relay_clients, defer
+smtpd_recipient_restrictions = check_client_access $relay_clients, defer
+smtpd_relay_restrictions     = check_client_access $relay_clients, defer
+
+message_size_limit = 52428800
+
+smtpd_tls_security_level = none
+smtpd_helo_required      = yes
+
+# Outbound TLS. The entrypoint sets tls_config_name, tls_eecdh_auto_curves
+# and tls_high_cipherlist from MAIL_OUTBOUND_TLS.
+tls_config_file        = /etc/postfix/openssl.cnf
+tls_preempt_cipherlist = yes
+tls_ffdhe_auto_groups  =
+
+smtp_tls_security_level      = dane
+smtp_dns_support_level       = dnssec
+smtp_tls_protocols           = >=TLSv1.2
+smtp_tls_mandatory_protocols = >=TLSv1.2
+smtp_tls_ciphers             = high
+smtp_tls_mandatory_ciphers   = high
+smtp_tls_loglevel            = 1
+smtp_helo_name               = $myhostname
+
+biff                = no
+append_dot_mydomain = no
